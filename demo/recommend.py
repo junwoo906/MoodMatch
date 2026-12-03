@@ -43,6 +43,7 @@ LIKE_WEIGHT = 0.7  # 좋아요한 장소와 비슷한 정도를 보기 하나만
 DISLIKE_PENALTY = 0.3  # 별로예요한 장소와 많이 비슷하면 점수를 깎는다
 PLACES_FILE = Path(__file__).with_name("places.json")  # fetch_places.py로 받은 실제 데이터
 SAMPLE_FILE = Path(__file__).with_name("places_sample.json")  # 중간발표 때 쓴 테스트 데이터
+WORKSHOP_FILE = Path(__file__).with_name("workshops.json")  # B버전만 쓰는 공방 데이터
 VECS_FILE = Path(__file__).with_name("vectors.npz")  # 미리 계산한 임베딩 (문장 → 벡터)
 
 
@@ -52,7 +53,7 @@ def build_vectors():
     from sentence_transformers import SentenceTransformer  # 무거워서 여기서만 불러온다
 
     texts = list(OPTION_TEXT.values())
-    for path in (PLACES_FILE, SAMPLE_FILE):
+    for path in (PLACES_FILE, SAMPLE_FILE, WORKSHOP_FILE):
         if path.exists():
             texts += [p["desc"] for p in json.loads(path.read_text(encoding="utf-8"))]
     texts = list(dict.fromkeys(texts))  # 중복 제거 (순서 유지)

@@ -6,6 +6,9 @@
         + 롯데월드몰 공식 사이트 행사 목록(robots.txt 전체 허용, '팝업'·'엔터테인먼트' 분류만)
         + 네이버 검색 API(뉴스, NAVER API HUB)에서 팝업 오픈 기사를 찾아 이름·기간·지역을 뽑는다 (기간을 못 뽑은 기사는 버림)
 - 카페: 한국관광공사 TourAPI (KorService2)
+- 공방(B버전용): TourAPI 공예체험·전통문화체험·공방/공예품점 중 소개글에 '직접 만들기'와 공예가 함께 나오는 곳(상설)
+        + 서울시 공공서비스예약 「문화체험」의 공예·만들기 원데이 클래스 (접수 중·안내 중, 성인도 갈 수 있는 것만, 공식 운영 기간)
+        A버전 화면은 팝업·전시·카페만 보여 주므로 공방은 B버전에만 나온다.
 - 사진(image): 각 출처가 주는 대표 이미지 주소. 뉴스 팝업은 사진이 없어 None.
 - 좌표(lat, lon): API가 주는 좌표. 롯데월드몰은 건물 위치, 뉴스 팝업은 기사에 나온 동네의 대표 지점.
 
@@ -32,7 +35,8 @@ from dotenv import load_dotenv
 sys.stdout.reconfigure(encoding="utf-8")
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-OUT_FILE = Path(__file__).with_name("places.json")
+OUT_FILE = Path(__file__).with_name("places.json")         # A·B 공통: 전시·팝업·카페
+WORKSHOP_FILE = Path(__file__).with_name("workshops.json")  # B버전만: 공방 (A의 장소 수·지역 목록에 섞이지 않게 따로)
 TODAY = date.today().isoformat()
 
 SEOUL_URL = "http://openapi.seoul.go.kr:8088/{key}/json/culturalEventInfo/{start}/{end}/{code}/{title}"
@@ -45,6 +49,16 @@ SEOUL_REGION = "11"            # 법정동 시도 코드: 서울
 CAFE_CATEGORY = ("FD", "FD05")  # 분류체계 대/중분류: 음식 > 카페/찻집 (lclsSystmCode2로 확인함)
 CAFE_LIMIT = 30                # 카페는 소개글을 한 곳씩 따로 받아야 하고, 전시·팝업보다 많아지지 않게 개수를 제한
 
+# 공방: TourAPI 분류(lclsSystmCode2로 확인함) — 기타공예체험, 전통문화체험, 공방/공예품점
+WORKSHOP_CATEGORIES = [("EX", "EX02", "EX020400"), ("EX", "EX01", "EX010100"), ("SH", "SH05", "SH050100")]
+MAKE_WORDS = r"원데이|클래스|체험|만들|프로그램"  # 직접 해 볼 수 있다는 말
+CRAFT_WORDS = r"공방|공예|도자|도예|목공|가죽|금속|유리|한지|자수|매듭|칠보|염색|향수|캔들|디퓨저|뜨개|직조|옻칠|발효|화실|그림|흙"
+CLASS_URL = "http://openapi.seoul.go.kr:8088/{key}/json/ListPublicReservationCulture/1/1000/"
+CLASS_KINDS = ("교육체험", "문화행사", "전시/관람")  # 숲·공원·농장 체험, 키즈카페는 공방과 거리가 멀어 제외
+CLASS_OPEN = ("접수중", "안내중")                    # 예약마감·접수종료·일시중지는 갈 수 없어서 제외
+CLASS_TITLE = r"공방|공예|도자|도예|목공|가죽|금속|유리|한지|자수|매듭|칠보|염색|향수|캔들|키링|리스|만들기|비누|석고|뜨개|라탄|민화|서예|캘리|판화|드로잉"
+ADULT_OK = r"성인|제한없음|누구나|일반"            # 대상에 이 말이 없으면(어린이·가족만) 제외
+LOCAL_ONLY = r"구민|주민|재직|회원"                 # 그 동네 주민·회원만 갈 수 있는 클래스는 제외
 LWT_URL = "https://www.lwt.co.kr/api/event/list?lang=KO&pageNum=1&pageRow=100&type="
 LWT_TYPE = {"POP_UP": "팝업", "ENTERTAINMENT": "전시"}  # 할인·매장 이벤트는 제외
 
@@ -104,14 +118,14 @@ def seoul_events(key, code=" ", title=" "):
     while True:
         url = SEOUL_URL.format(key=key, start=start, end=start + page - 1,
                                code=quote(code, safe=""), title=quote(title, safe=""))
-        for attempt in range(3):  # 가끔 빈 응답이 와서 잠깐 쉬었다가 다시 받는다
+        for attempt in range(5):  # 가끔 빈 응답이 와서 조금씩 더 기다렸다가 다시 받는다
             try:
                 data = requests.get(url, timeout=30).json().get("culturalEventInfo")
                 break
             except (requests.RequestException, ValueError):
-                if attempt == 2:
+                if attempt == 4:
                     raise
-                time.sleep(3)
+                time.sleep(5 * (attempt + 1))
         if not data:  # 결과 없음(INFO-200) 등
             break
         rows += data["row"]
@@ -182,8 +196,15 @@ def fetch_seoul(key):
 
 
 def tour(op, key, **params):
-    r = requests.get(f"{TOUR_URL}/{op}", params={"serviceKey": key, **TOUR_COMMON, **params}, timeout=30)
-    body = r.json()["response"]["body"]
+    for attempt in range(4):  # 가끔 빈 응답이 와서 조금씩 더 기다렸다가 다시 받는다
+        try:
+            r = requests.get(f"{TOUR_URL}/{op}", params={"serviceKey": key, **TOUR_COMMON, **params}, timeout=30)
+            body = r.json()["response"]["body"]
+            break
+        except (requests.RequestException, ValueError, KeyError):
+            if attempt == 3:
+                raise
+            time.sleep(3 * (attempt + 1))
     items = body["items"]["item"] if body.get("items") else []
     return items if isinstance(items, list) else [items]
 
@@ -399,6 +420,78 @@ def fetch_cafes(key):
     return cafes
 
 
+def fetch_workshops(key):
+    """TourAPI에서 상설 공방. 소개글에 직접 해 볼 수 있다는 말과 공예가 함께 나오는 곳만 (파는 가게·한복 대여 제외)."""
+    shops = []
+    for big, mid, small in WORKSHOP_CATEGORIES:
+        for it in tour("areaBasedList2", key, lDongRegnCd=SEOUL_REGION, lclsSystm1=big, lclsSystm2=mid,
+                       lclsSystm3=small, numOfRows=100, pageNo=1):
+            detail = tour("detailCommon2", key, contentId=it["contentid"])
+            overview = " ".join(re.sub(r"<[^>]+>", " ", detail[0].get("overview", "")).split()) if detail else ""
+            if not (re.search(MAKE_WORDS, overview) and re.search(CRAFT_WORDS, it["title"] + overview)):
+                continue
+            shops.append({
+                "id": f"tour-{it['contentid']}",
+                "name": it["title"],
+                "type": "공방",
+                "region": gu(it["addr1"]),
+                "start": None,
+                "end": None,
+                "price": None,
+                "desc": overview[:300],
+                "place": it["addr1"],
+                "source": f"https://korean.visitkorea.or.kr/detail/ms_detail.do?cotid={it['contentid']}",
+                "image": it.get("firstimage") or it.get("firstimage2") or None,
+                **dict(zip(("lat", "lon"), coord(it.get("mapy"), it.get("mapx")))),
+            })
+    return shops
+
+
+def fetch_classes(key):
+    """서울시 공공서비스예약의 공예·만들기 원데이 클래스. 운영 기간은 공식 값(SVCOPNBGNDT~SVCOPNENDDT).
+    접수 중·안내 중이고 성인도 갈 수 있는 것만. 같은 이름(회차만 다른 것)은 하나로 합친다."""
+    for attempt in range(5):  # 가끔 빈 응답이 와서 조금씩 더 기다렸다가 다시 받는다
+        try:
+            rows = requests.get(CLASS_URL.format(key=key), timeout=30).json()["ListPublicReservationCulture"]["row"]
+            break
+        except (requests.RequestException, ValueError, KeyError):
+            if attempt == 4:
+                print("서울시 공공서비스예약을 받지 못했습니다. (원데이 클래스 없이 저장)")
+                return []
+            time.sleep(5 * (attempt + 1))
+    classes = {}
+    for r in rows:
+        start, end = r["SVCOPNBGNDT"][:10], r["SVCOPNENDDT"][:10]
+        if (r["MINCLASSNM"] not in CLASS_KINDS or r["SVCSTATNM"] not in CLASS_OPEN or end < TODAY
+                or not re.search(CLASS_TITLE, r["SVCNM"]) or not re.search(ADULT_OK, r["USETGTINFO"])
+                or re.search(LOCAL_ONLY, r["USETGTINFO"])):
+            continue
+        # '[서울식물원/겨울축제/토요일/성인/12월] 뒤꽂이 만들기' → '[서울식물원] 뒤꽂이 만들기'
+        name = re.sub(r"^\[([^/\]]+)[^\]]*\]\s*", r"[\1] ", r["SVCNM"].strip())
+        # 이름 속 홍보 문구·정원 안내 빼기: '(12월)★키트 증정★…', '…( 정원 20명 / 대기 8명 )'
+        name = re.sub(r"★[^★]*★|^\(\d+월\)|\s*\(\s*정원[^)]*\)", "", name).strip()
+        if name in classes:  # 회차만 다른 같은 클래스: 기간을 넓힌다
+            c = classes[name]
+            c["start"], c["end"] = min(c["start"], start), max(c["end"], end)
+            continue
+        target = r["USETGTINFO"].strip()
+        classes[name] = {
+            "id": f"yeyak-{r['SVCID']}",
+            "name": name,
+            "type": "공방",
+            "region": r["AREANM"] or gu(r["PLACENM"]),
+            "start": start,
+            "end": end,
+            "price": 0 if r["PAYATNM"] == "무료" else None,
+            "desc": f"{name}. {r['PLACENM']}에서 직접 만들어 보는 원데이 클래스. 대상: {target}. 서울시 공공서비스예약으로 신청한다.",
+            "place": r["PLACENM"],
+            "source": r["SVCURL"],
+            "image": r["IMGURL"] or None,
+            **dict(zip(("lat", "lon"), coord(r.get("Y"), r.get("X")))),
+        }
+    return list(classes.values())
+
+
 def main():
     seoul_key = os.getenv("SEOUL_API_KEY") or "sample"
     tour_key = os.getenv("TOUR_API_KEY")
@@ -414,11 +507,14 @@ def main():
     else:
         print("NAVER_CLIENT_ID/SECRET이 없어 뉴스 팝업은 건너뜁니다.")
     cafes = fetch_cafes(tour_key) if tour_key else []
+    shops = fetch_workshops(tour_key) if tour_key else []
+    workshops = shops + [c for c in fetch_classes(seoul_key)  # 상설 공방이 연 같은 프로그램은 한 번만
+                         if not any(sh["name"] in c["name"] for sh in shops)]
     if not tour_key:
-        print("TOUR_API_KEY가 없어 카페는 건너뜁니다.")
+        print("TOUR_API_KEY가 없어 카페와 상설 공방은 건너뜁니다.")
 
     places, seen = [], set()
-    for p in exhibitions + popups + cafes:
+    for p in exhibitions + popups + cafes + workshops:
         if p["id"] in seen or (p["end"] and p["end"] < TODAY) or (p["end"] and p["start"] > p["end"]):
             continue  # 중복, 이미 끝난 곳, 기간이 잘못된 데이터 제외
         if "온라인" in p["place"]:
@@ -429,9 +525,13 @@ def main():
         seen.add(p["id"])
         places.append(p)
 
+    shops = [p for p in places if p["type"] == "공방"]
+    places = [p for p in places if p["type"] != "공방"]
     OUT_FILE.write_text(json.dumps(places, ensure_ascii=False, indent=2), encoding="utf-8")
+    WORKSHOP_FILE.write_text(json.dumps(shops, ensure_ascii=False, indent=2), encoding="utf-8")
     count = {t: sum(p["type"] == t for p in places) for t in ("전시", "팝업", "카페")}
     print(f"{OUT_FILE.name} 저장: 총 {len(places)}곳 {count} (기준일 {TODAY})")
+    print(f"{WORKSHOP_FILE.name} 저장: 공방 {len(shops)}곳 (B버전용)")
 
     import recommend  # 새 데이터의 임베딩을 미리 계산해 둔다 (웹이 AI 모델 없이 빨리 뜨게)
     recommend.build_vectors()

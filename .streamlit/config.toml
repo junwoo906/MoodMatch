@@ -4,3 +4,7 @@ primaryColor = "#0071E3"
 backgroundColor = "#F5F5F7"
 secondaryBackgroundColor = "#F0F0F2"
 textColor = "#1D1D1F"
+
+[client]
+# demo/pages/b.py(B버전, 주소 /b)가 생겨도 왼쪽 페이지 목록 메뉴를 숨겨 A 화면을 그대로 둔다
+showSidebarNavigation = false
