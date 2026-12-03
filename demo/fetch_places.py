@@ -174,7 +174,7 @@ def fetch_lwt():
         return []
     places = []
     for it in items:
-        name = it["eventNm"]["ko"].strip()
+        name = re.sub(r"^B?\d+F\s+", "", it["eventNm"]["ko"].strip())  # 'B1F 아티드 POP-UP' → 층은 place에 있으니 뺀다
         if it["type"] not in LWT_TYPE or re.search(r"외국인|Foreign", name):
             continue
         body = clean((it.get("content") or {}).get("ko") or "")
@@ -246,15 +246,30 @@ def same_popup(a, b):
     """같은 지역에 기간이 겹치고, 기사 낱말이 충분히 겹치면 같은 팝업을 다룬 다른 기사로 본다."""
     if a["region"] != b["region"] or a["end"] < b["start"] or b["end"] < a["start"]:
         return False
+    na, nb = (re.sub(r"\s|스토어", "", x["name"]) for x in (a, b))
+    if na in nb or nb in na:  # 이름이 같거나 한쪽이 다른 쪽을 품으면 같은 팝업
+        return True
     wa, wb = words(a["desc"]), words(b["desc"])
     return len(wa & wb) / max(1, min(len(wa), len(wb))) >= 0.3
 
 
-def news_name(title):
-    """기사 제목에서 팝업 이름: 따옴표 안 이름이 있으면 그것, 없으면 제목 그대로."""
-    m = re.search(r"['‘\"“]([^'’\"”]{2,30})['’\"”]", title)
-    name = m.group(1) if m else title
-    return name if "팝업" in name else f"{name} 팝업"
+QUOTE = r"['‘\"“]([^'’\"”]{2,30})['’\"”]"
+# 제목에 이 지역이 나오면 서울 밖 팝업 기사로 보고 버린다 (본문의 '잠실에서 운영했던' 같은 지난 이야기로 서울로 잡히는 것 방지)
+NOT_SEOUL = ("수원", "동탄", "판교", "성남", "하남", "고양", "일산", "인천", "부산", "대구", "대전", "광주", "울산", "제주")
+
+
+def news_name(title, body):
+    """기사에서 팝업 이름을 뽑는다: 따옴표 안에 '팝업'이 든 이름, 또는 따옴표 이름 바로 뒤에 '팝업(스토어)'가 오는 것.
+    못 찾으면 None (기사 제목을 이름으로 쓰면 지저분해서 버린다)."""
+    text = f"{title} {body}"
+    for m in re.finditer(QUOTE, text):
+        q = m.group(1).strip()
+        if "팝업" in q:
+            return q
+        after = re.match(r"\s*(팝업스토어|팝업)", text[m.end():])
+        if after:
+            return f"{q} {after.group(1)}"
+    return None
 
 
 def news_gu(text):
@@ -289,13 +304,15 @@ def fetch_news_popups(cid, secret):
         r = requests.get(NAVER_URL, headers=headers, params={"query": q, "display": 100, "sort": "date"}, timeout=20)
         for it in r.json().get("items", []):
             title, body = clean(it["title"]), clean(it["description"])
-            if "팝업" not in title or re.search(r"성료|마무리|종료|막\s?내려", title):
+            if "팝업" not in title or re.search(r"성료|마무리|종료|막\s?내려", title) or any(c in title for c in NOT_SEOUL):
                 continue
             pub = date(*time.strptime(it["pubDate"][5:16], "%d %b %Y")[:3])
             period, where = news_period(body + " " + title, pub), news_gu(title + " " + body)
             if not period or not where:  # 기간이나 서울 장소를 모르면 추천할 수 없어서 버린다
                 continue
-            name = news_name(title)
+            name = news_name(title, body)
+            if not name:
+                continue
             item = {
                 "id": f"news-{name}",
                 "name": name,
