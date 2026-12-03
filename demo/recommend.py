@@ -178,13 +178,19 @@ def taste_profile(model, places, place_vecs, liked, disliked, options):
     return sorted(zip(options, pref.tolist()), key=lambda x: -x[1])
 
 
+# 결과에서 종류별로 차지할 몫 (기간 한정인 팝업·전시를 더 많이, 카페는 적게). 6곳이면 팝업·전시 2~3곳씩, 카페 1곳
+TYPE_WEIGHT = {"팝업": 2.5, "전시": 2.0, "카페": 1.0}
+
+
 def diversify(ranked, top_n):
-    """한 종류·한 지역만 몰리지 않게, 덜 나온 종류 > 아직 안 나온 지역 > 점수 순으로 하나씩 고른다."""
+    """종류별 몫(TYPE_WEIGHT)에 비해 덜 나온 종류 > 아직 안 나온 지역 > 점수 순으로 하나씩 고른다.
+    그 종류 후보가 없으면 다른 종류로 채운다. 팝업이 몫이 가장 커서 맨 앞에 온다."""
     picked, rest = [], list(ranked)
     while rest and len(picked) < top_n:
         types = [p["type"] for p, _, _ in picked]
         regions = {p["region"] for p, _, _ in picked}
-        pick = max(rest, key=lambda x: (-types.count(x[0]["type"]), x[0]["region"] not in regions, x[1]))
+        pick = max(rest, key=lambda x: (-(types.count(x[0]["type"]) + 1) / TYPE_WEIGHT.get(x[0]["type"], 1.0),
+                                        x[0]["region"] not in regions, x[1]))
         rest.remove(pick)
         picked.append(pick)
     return picked

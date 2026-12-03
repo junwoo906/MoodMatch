@@ -43,7 +43,7 @@ TOUR_URL = "https://apis.data.go.kr/B551011/KorService2"
 TOUR_COMMON = {"MobileOS": "ETC", "MobileApp": "MoodMatch", "_type": "json"}
 SEOUL_REGION = "11"            # 법정동 시도 코드: 서울
 CAFE_CATEGORY = ("FD", "FD05")  # 분류체계 대/중분류: 음식 > 카페/찻집 (lclsSystmCode2로 확인함)
-CAFE_LIMIT = 40                # 카페는 소개글을 한 곳씩 따로 받아야 해서 개수를 제한 (하루 호출 한도 고려)
+CAFE_LIMIT = 30                # 카페는 소개글을 한 곳씩 따로 받아야 하고, 전시·팝업보다 많아지지 않게 개수를 제한
 
 LWT_URL = "https://www.lwt.co.kr/api/event/list?lang=KO&pageNum=1&pageRow=100&type="
 LWT_TYPE = {"POP_UP": "팝업", "ENTERTAINMENT": "전시"}  # 할인·매장 이벤트는 제외
@@ -55,15 +55,26 @@ NAVER_URL = "https://naverapihub.apigw.ntruss.com/search/v1/news"
 NAVER_DAILY_LIMIT = 20000    # 무료 일 한도(25,000)의 80%
 NAVER_MONTHLY_LIMIT = 700000 # 무료 월 한도(775,000)의 약 90% (콘솔 한도 설정과 같게)
 USAGE_FILE = Path(__file__).with_name(".api_usage.json")  # git에 올라가지 않음
-NAVER_QUERIES = ["팝업스토어 오픈", "성수 팝업스토어", "더현대 서울 팝업", "홍대 팝업스토어", "잠실 팝업스토어"]
+NAVER_QUERIES = ["팝업스토어 오픈", "팝업스토어 개최", "팝업스토어 운영", "팝업 오픈 예정",
+                 "성수 팝업스토어", "더현대 서울 팝업", "홍대 팝업스토어", "잠실 팝업스토어", "롯데월드몰 팝업",
+                 "신세계 강남 팝업", "현대백화점 무역센터 팝업", "롯데백화점 본점 팝업", "코엑스 팝업",
+                 "한남동 팝업", "압구정 팝업스토어", "도산 팝업", "연남동 팝업", "여의도 팝업", "명동 팝업", "용산 팝업스토어"]
 # 기사에 나온 장소 이름 → (구, 위도, 경도). 지도용 좌표는 그 동네의 대표 지점(대략). 서울이 아닌 곳은 버린다
 PLACE_GU = {
+    "신세계백화점 강남점": ("서초구", 37.5045, 127.0049), "신세계 강남점": ("서초구", 37.5045, 127.0049),
+    "연무장": ("성동구", 37.5430, 127.0560), "아이파크몰": ("용산구", 37.5296, 126.9646),
+    "신세계 강남": ("서초구", 37.5045, 127.0049), "센트럴시티": ("서초구", 37.5045, 127.0049),
+    "고속터미널": ("서초구", 37.5045, 127.0049), "무역센터": ("강남구", 37.5087, 127.0600),
+    "도산": ("강남구", 37.5240, 127.0350), "북촌": ("종로구", 37.5826, 126.9830), "서촌": ("종로구", 37.5800, 126.9700),
+    "광화문": ("종로구", 37.5720, 126.9769), "목동": ("양천구", 37.5263, 126.8750), "신도림": ("구로구", 37.5088, 126.8913),
+    "건대": ("광진구", 37.5404, 127.0692), "커먼그라운드": ("광진구", 37.5404, 127.0692), "서울역": ("용산구", 37.5547, 126.9707),
+    "마곡": ("강서구", 37.5600, 126.8250), "문래": ("영등포구", 37.5180, 126.8950), "왕십리": ("성동구", 37.5612, 127.0371),
     "성수": ("성동구", 37.5445, 127.0560), "서울숲": ("성동구", 37.5444, 127.0374),
     "더현대": ("영등포구", 37.5259, 126.9284), "여의도": ("영등포구", 37.5219, 126.9245), "IFC몰": ("영등포구", 37.5251, 126.9255),
     "홍대": ("마포구", 37.5563, 126.9236), "연남": ("마포구", 37.5660, 126.9250), "합정": ("마포구", 37.5496, 126.9139),
     "망원": ("마포구", 37.5560, 126.9100), "잠실": ("송파구", 37.5133, 127.1001), "롯데월드몰": ("송파구", 37.5126, 127.1025),
     "코엑스": ("강남구", 37.5116, 127.0595), "압구정": ("강남구", 37.5271, 127.0285), "가로수길": ("강남구", 37.5208, 127.0230),
-    "신사": ("강남구", 37.5164, 127.0203), "강남": ("강남구", 37.4979, 127.0276), "청담": ("강남구", 37.5247, 127.0471),
+    "신사동": ("강남구", 37.5164, 127.0203), "강남": ("강남구", 37.4979, 127.0276), "청담": ("강남구", 37.5247, 127.0471),
     "명동": ("중구", 37.5636, 126.9850), "을지로": ("중구", 37.5660, 126.9910), "DDP": ("중구", 37.5665, 127.0092),
     "동대문": ("중구", 37.5665, 127.0092), "신세계백화점 본점": ("중구", 37.5609, 126.9810),
     "롯데백화점 본점": ("중구", 37.5647, 126.9817), "용산": ("용산구", 37.5299, 126.9648), "한남": ("용산구", 37.5345, 127.0026),
@@ -93,7 +104,14 @@ def seoul_events(key, code=" ", title=" "):
     while True:
         url = SEOUL_URL.format(key=key, start=start, end=start + page - 1,
                                code=quote(code, safe=""), title=quote(title, safe=""))
-        data = requests.get(url, timeout=30).json().get("culturalEventInfo")
+        for attempt in range(3):  # 가끔 빈 응답이 와서 잠깐 쉬었다가 다시 받는다
+            try:
+                data = requests.get(url, timeout=30).json().get("culturalEventInfo")
+                break
+            except (requests.RequestException, ValueError):
+                if attempt == 2:
+                    raise
+                time.sleep(3)
         if not data:  # 결과 없음(INFO-200) 등
             break
         rows += data["row"]
@@ -128,9 +146,11 @@ def coord(a, b):
 
 def from_seoul(row, kind):
     start, end = row["STRTDATE"][:10], row["END_DATE"][:10]
+    if end >= "2090":  # 끝나는 날을 2099-12-31처럼 넣은 상설 전시는 기간 없이(앱에 '상설'로 표시)
+        start = end = None
     cult = re.search(r"cultcode=(\d+)", row["HMPG_ADDR"])
     desc = " ".join(t for t in (row["PROGRAM"], row["ETC_DESC"]) if t.strip())
-    if len(desc) < 50 and cult and end >= TODAY:  # API 소개글이 비어 있는 경우가 많아 포털에서 보충
+    if len(desc) < 50 and cult and (end is None or end >= TODAY):  # API 소개글이 비어 있는 경우가 많아 포털에서 보충
         desc = portal_desc(cult.group(1)) or desc
     if len(desc) < 20:  # 그래도 없으면 제목·장소로 대신
         desc = f"{row['TITLE']}. {row['PLACE']}에서 열리는 {row['CODENAME']} 행사. {desc}".strip()
@@ -152,9 +172,12 @@ def from_seoul(row, kind):
 
 
 def fetch_seoul(key):
-    exhibitions = [from_seoul(r, "전시") for r in seoul_events(key, code="전시/미술")]
-    popups = [from_seoul(r, "팝업") for r in seoul_events(key, title="팝업")
-              if r["CODENAME"] not in ("교육/체험",)]  # '팝업북 만들기' 같은 수업은 제외
+    # API에 분류(전시/미술)를 넘기면 일부만 돌려줘서(338건 중 진행 중 19건, 전체에서 고르면 91건),
+    # 전체 목록을 받아 아직 안 끝난 행사 중에서 직접 고른다
+    rows = [r for r in seoul_events(key) if r["END_DATE"][:10] >= TODAY]
+    exhibitions = [from_seoul(r, "전시") for r in rows if r["CODENAME"] == "전시/미술"]
+    popups = [from_seoul(r, "팝업") for r in rows
+              if "팝업" in r["TITLE"] and r["CODENAME"] != "교육/체험"]  # '팝업북 만들기' 같은 수업은 제외
     return exhibitions, popups
 
 
@@ -255,7 +278,8 @@ def same_popup(a, b):
 
 QUOTE = r"['‘\"“]([^'’\"”]{2,30})['’\"”]"
 # 제목에 이 지역이 나오면 서울 밖 팝업 기사로 보고 버린다 (본문의 '잠실에서 운영했던' 같은 지난 이야기로 서울로 잡히는 것 방지)
-NOT_SEOUL = ("수원", "동탄", "판교", "성남", "하남", "고양", "일산", "인천", "부산", "대구", "대전", "광주", "울산", "제주")
+NOT_SEOUL = ("수원", "동탄", "판교", "분당", "성남", "용인", "하남", "고양", "일산", "부천", "안양", "의정부", "인천",
+             "부산", "대구", "대전", "광주", "울산", "제주", "청주", "천안", "전주", "창원", "김해")
 
 
 def news_name(title, body):
@@ -272,12 +296,27 @@ def news_name(title, body):
     return None
 
 
+SEOUL_GU = ("종로구", "중구", "용산구", "성동구", "광진구", "동대문구", "중랑구", "성북구", "강북구", "도봉구", "노원구",
+            "은평구", "서대문구", "마포구", "양천구", "강서구", "구로구", "금천구", "영등포구", "동작구", "관악구",
+            "서초구", "강남구", "송파구", "강동구")
+# 이 말이 나오면 해외 팝업 기사로 보고 버린다 (서울 장소 이름이 우연히 섞여 서울로 잡히는 것 방지)
+FOREIGN = ("도쿄", "시부야", "오사카", "일본", "日 ", "뉴욕", "미국", "런던", "상하이", "베이징", "중국", "홍콩",
+           "싱가포르", "방콕", "대만", "타이베이", "멕시코", "댈러스")
+
+
 def news_gu(text):
-    """기사에 나온 첫 장소의 (구, 위도, 경도). 없으면 None."""
-    for place, info in PLACE_GU.items():
-        if place in text:
-            return info
-    return None
+    """기사에 가장 먼저 나온 장소의 (구, 위도, 경도). 같은 자리에서 시작하면 긴 이름(더 구체적인 곳)을 고른다.
+    기사에 'OO구'가 적혀 있는데 찾은 장소의 구와 다르면 어디서 하는지 확실하지 않아 None."""
+    found = [(text.find(place), -len(place), info) for place, info in PLACE_GU.items() if place in text]
+    # '신세계백화점 강남점' 안의 '강남'처럼 더 긴 장소 이름 속에 든 것은 따로 세지 않는다
+    found = [f for f in found if not any(g[0] <= f[0] and f[0] - f[1] <= g[0] - g[1] and g[1] < f[1] for g in found)]
+    if not found:
+        return None
+    info = min(found)[2]
+    named = {g for g in SEOUL_GU if re.search(rf"(?<![가-힣]){g}", text)}
+    if named and any(f[2][0] not in named for f in found):  # 적힌 구와 장소가 어긋나면 확실하지 않다
+        return None
+    return info
 
 
 def naver_call_allowed():
@@ -304,7 +343,8 @@ def fetch_news_popups(cid, secret):
         r = requests.get(NAVER_URL, headers=headers, params={"query": q, "display": 100, "sort": "date"}, timeout=20)
         for it in r.json().get("items", []):
             title, body = clean(it["title"]), clean(it["description"])
-            if "팝업" not in title or re.search(r"성료|마무리|종료|막\s?내려", title) or any(c in title for c in NOT_SEOUL):
+            if ("팝업" not in title or re.search(r"성료|마무리|종료|막\s?내려", title)
+                    or any(c in title for c in NOT_SEOUL) or any(c in title + body for c in FOREIGN)):
                 continue
             pub = date(*time.strptime(it["pubDate"][5:16], "%d %b %Y")[:3])
             period, where = news_period(body + " " + title, pub), news_gu(title + " " + body)
@@ -370,7 +410,7 @@ def main():
     for p in fetch_lwt():
         (popups if p["type"] == "팝업" else exhibitions).append(p)
     if all(naver):
-        popups += fetch_news_popups(*naver)
+        popups += [n for n in fetch_news_popups(*naver) if not any(same_popup(n, p) for p in popups)]
     else:
         print("NAVER_CLIENT_ID/SECRET이 없어 뉴스 팝업은 건너뜁니다.")
     cafes = fetch_cafes(tour_key) if tour_key else []
@@ -381,6 +421,11 @@ def main():
     for p in exhibitions + popups + cafes:
         if p["id"] in seen or (p["end"] and p["end"] < TODAY) or (p["end"] and p["start"] > p["end"]):
             continue  # 중복, 이미 끝난 곳, 기간이 잘못된 데이터 제외
+        if "온라인" in p["place"]:
+            continue  # 찾아갈 수 없는 온라인 전시
+        if any(q["type"] == p["type"] != "카페" and q["start"] == p["start"] and q["end"] == p["end"]
+               and len(words(q["name"]) & words(p["name"])) >= 2 for q in places):
+            continue  # 같은 행사가 이름만 조금 다르게 두 번 올라온 것 (기간이 같고 이름 낱말이 겹침)
         seen.add(p["id"])
         places.append(p)
 

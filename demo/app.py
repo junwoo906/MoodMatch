@@ -105,7 +105,7 @@ div[data-testid="stForm"] { padding: 26px 24px; }
         vertical-align: 2px; }
 .chip { display: inline-block; padding: 3px 10px; margin: 0 4px 4px 0; border-radius: 999px;
         background: var(--fill); color: #424245; font-size: .78rem; font-weight: 500; }
-.chip.soon { background: #FFE5E3; color: #D70015; font-weight: 600; }
+.chip.soon { background: #FF3B30; color: #fff; font-weight: 700; }
 .chip.new { background: #E3F0FF; color: var(--blue); font-weight: 600; }
 .reason { background: var(--fill); border-radius: 12px; padding: 9px 12px; margin: 8px 0; font-size: .9rem; color: var(--ink); }
 .reason small { color: var(--gray); }
@@ -306,8 +306,8 @@ def show_course(places, day):
         st.rerun()
 
 
-def show_mini(p, day):
-    """전체 둘러보기용 작은 카드"""
+def show_mini(p, day, key=""):
+    """전체 둘러보기용 작은 카드 (key: 같은 곳이 한 화면에 두 번 나올 때 버튼 이름이 겹치지 않게)"""
     with st.container(border=True):
         if p.get("image"):
             st.markdown(f'<img class="thumb mini" src="{escape(p["image"])}" alt="">', unsafe_allow_html=True)
@@ -324,7 +324,7 @@ def show_mini(p, day):
             + f'<div class="desc">📅 {period_text(p)} · {link}</div>',
             unsafe_allow_html=True)
         liked = p["id"] in st.session_state.feedback["liked"]
-        if st.button("❤️ 찜 취소" if liked else "🤍 찜하기", key=f"like{p['id']}", use_container_width=True):
+        if st.button("❤️ 찜 취소" if liked else "🤍 찜하기", key=f"like{key}{p['id']}", use_container_width=True):
             (st.session_state.feedback["liked"].discard if liked else st.session_state.feedback["liked"].add)(p["id"])
             st.rerun()
 
@@ -347,6 +347,7 @@ def show_browse(places, day, ans):
         items.sort(key=lambda p: p["start"] or "0000", reverse=True)
     else:
         items.sort(key=lambda p: p["name"])
+    items.sort(key=lambda p: p["type"] == "카페")  # 어떤 순서든 팝업·전시가 카페보다 먼저 (같은 종류 안의 순서는 그대로)
 
     count = {t: sum(p["type"] == t for p in items) for t in TYPES}
     st.markdown(f'<div class="section">📋 {", ".join(regions) if regions else "서울 전체"} · {day:%m월 %d일}에 갈 수 있는 곳 '
@@ -355,6 +356,16 @@ def show_browse(places, day, ans):
     if not items:
         st.info("조건에 맞는 곳이 없어요. 종류나 지역을 바꿔 보세요.")
         return
+    # 방문일 기준 7일 안에 끝나는 팝업·전시를 목록 위에 따로 (팝업 먼저, 빨리 끝나는 순)
+    soon = sorted((p for p in items if p["type"] != "카페" and p["end"]
+                   and (date.fromisoformat(p["end"]) - day).days <= SOON_DAYS),
+                  key=lambda p: (p["type"] != "팝업", p["end"]))[:3]
+    if soon:
+        st.markdown('<div class="section">⏰ 놓치기 전에! 곧 끝나는 팝업·전시</div>', unsafe_allow_html=True)
+        for col, p in zip(st.columns(3, gap="small"), soon):
+            with col:
+                show_mini(p, day, key="soon")
+        st.markdown('<div class="section">📋 전체 목록</div>', unsafe_allow_html=True)
     shown = st.session_state.setdefault("browse_n", BROWSE_PAGE)
     cols = st.columns(3, gap="small")
     for i, p in enumerate(items[:shown]):
@@ -384,7 +395,7 @@ SWIPE_CSS = """
 .chips { margin: 8px 0 6px; }
 .chip { display: inline-block; padding: 3px 10px; margin: 0 4px 4px 0; border-radius: 999px;
         background: #F5F5F7; color: #424245; font-size: .76rem; font-weight: 500; }
-.chip.soon { background: #FFE5E3; color: #D70015; font-weight: 600; }
+.chip.soon { background: #FF3B30; color: #fff; font-weight: 700; }
 .chip.new { background: #E3F0FF; color: #0071E3; font-weight: 600; }
 .reason { background: #F5F5F7; border-radius: 12px; padding: 8px 12px; font-size: .86rem; color: #1D1D1F; }
 .desc { color: #6E6E73; font-size: .82rem; line-height: 1.5; margin-top: 8px;
