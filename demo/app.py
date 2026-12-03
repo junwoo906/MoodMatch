@@ -367,10 +367,11 @@ def show_browse(places, day, ans):
                 show_mini(p, day, key="soon")
         st.markdown('<div class="section">📋 전체 목록</div>', unsafe_allow_html=True)
     shown = st.session_state.setdefault("browse_n", BROWSE_PAGE)
-    cols = st.columns(3, gap="small")
-    for i, p in enumerate(items[:shown]):
-        with cols[i % 3]:
-            show_mini(p, day)
+    # 한 줄(3곳)씩 칸을 새로 만든다: 칸을 한 번만 나누면 휴대폰에서 칸째로 쌓여 1,4,7,…,2,5,8… 순서가 된다
+    for row in range(0, min(shown, len(items)), 3):
+        for col, p in zip(st.columns(3, gap="small"), items[row:min(row + 3, shown)]):
+            with col:
+                show_mini(p, day)
     if shown < len(items) and st.button(f"더 보기 ({shown}/{len(items)})", use_container_width=True):
         st.session_state.browse_n += BROWSE_PAGE
         st.rerun()
@@ -639,10 +640,11 @@ with right:
                    "👎 별로예요는 바로 빼고 다른 곳으로 채워요.")
         if not top:
             st.info("조건에 맞는 곳이 없어요. 날짜, 지역, 예산을 바꿔 보세요.")
-        cols = st.columns(2, gap="medium")
-        for i, (p, score, best) in enumerate(top, 1):
-            with cols[(i - 1) % 2]:
-                show_card(i, p, score, best, visit)
+        # 한 줄(2장)씩 칸을 새로 만들어 1·2 / 3·4 / 5·6 순서로 (휴대폰에서도 1,2,3,4,5,6 차례로 쌓이게)
+        for row in range(0, len(top), 2):
+            for col, (i, (p, score, best)) in zip(st.columns(2, gap="medium"), enumerate(top[row:row + 2], row + 1)):
+                with col:
+                    show_card(i, p, score, best, visit)
     elif view == "swipe":
         show_swipe(model, places, place_vecs, ans, visit)
     elif view == "map":
