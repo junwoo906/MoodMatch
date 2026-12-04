@@ -8,6 +8,8 @@
 - 카페: 한국관광공사 TourAPI (KorService2)
 - 공방(B버전용): TourAPI 공예체험·전통문화체험·공방/공예품점 중 소개글에 '직접 만들기'와 공예가 함께 나오는 곳(상설)
         + 서울시 공공서비스예약 「문화체험」의 공예·만들기 원데이 클래스 (접수 중·안내 중, 성인도 갈 수 있는 것만, 공식 운영 기간)
+        + 카카오 로컬 API(키워드 검색)로 찾은 서울의 개인 공방 (반지·도자기·향수·캔들·가죽·목공 등, 커플 데이트로 많이 가는 곳)
+          카카오는 소개글을 주지 않아서, 검색한 공방 종류와 업종 분류로 짧은 소개글을 규칙대로 만든다.
         A버전 화면은 팝업·전시·카페만 보여 주므로 공방은 B버전에만 나온다.
 - 사진(image): 각 출처가 주는 대표 이미지 주소. 뉴스 팝업은 사진이 없어 None.
 - 좌표(lat, lon): API가 주는 좌표. 롯데월드몰은 건물 위치, 뉴스 팝업은 기사에 나온 동네의 대표 지점.
@@ -16,8 +18,10 @@ API 키는 프로젝트 폴더의 .env 파일에 넣는다 (git에 올라가지 
     SEOUL_API_KEY=...   (없으면 테스트용 'sample' 키로 5건만 받음)
     TOUR_API_KEY=...    (없으면 카페는 건너뜀)
     NAVER_CLIENT_ID=... / NAVER_CLIENT_SECRET=...   (없으면 뉴스 팝업은 건너뜀)
+    KAKAO_REST_API_KEY=...   (없으면 카카오 개인 공방은 건너뜀)
 
 실행: python demo/fetch_places.py
+      python demo/fetch_places.py --kakao   (카카오 개인 공방만 새로 받아 workshops.json에 합침. places.json·A버전은 그대로)
 """
 import html
 import json
@@ -57,6 +61,23 @@ CLASS_URL = "http://openapi.seoul.go.kr:8088/{key}/json/ListPublicReservationCul
 CLASS_KINDS = ("교육체험", "문화행사", "전시/관람")  # 숲·공원·농장 체험, 키즈카페는 공방과 거리가 멀어 제외
 CLASS_OPEN = ("접수중", "안내중")                    # 예약마감·접수종료·일시중지는 갈 수 없어서 제외
 CLASS_TITLE = r"공방|공예|도자|도예|목공|가죽|금속|유리|한지|자수|매듭|칠보|염색|향수|캔들|키링|리스|만들기|비누|석고|뜨개|라탄|민화|서예|캘리|판화|드로잉"
+KAKAO_URL = "https://dapi.kakao.com/v2/local/search/keyword.json"
+# 카카오 개인 공방: (검색어, 소개글). 검색어마다 정확도 순 상위 KAKAO_PER_KEYWORD곳만 (공방이 결과를 다 차지하지 않게)
+KAKAO_KEYWORDS = [
+    ("반지공방", "커플링과 반지를 직접 만들어 보는 반지 공방. 연인과 커플 데이트로 많이 가는 원데이 클래스"),
+    ("은공예 공방", "은반지·팔찌 같은 은 액세서리를 직접 만드는 은공예 공방. 커플 아이템 만들기"),
+    ("도자기공방", "물레를 돌리고 흙으로 그릇과 컵을 직접 빚어 보는 도자기 공방 원데이 클래스"),
+    ("향수공방", "나만의 향을 골라 향수를 직접 만들어 보는 향수 공방. 서로에게 어울리는 향 만들기"),
+    ("캔들공방", "향초와 캔들, 디퓨저를 직접 만드는 캔들 공방 원데이 클래스"),
+    ("가죽공방", "지갑·카드지갑·키링 같은 가죽 소품을 직접 만드는 가죽 공방"),
+    ("목공방", "나무를 깎고 다듬어 소품과 가구를 직접 만드는 목공방 체험"),
+    ("유리공방", "유리를 녹이고 불어 컵과 오브제를 만드는 유리 공방 체험"),
+    ("레진아트 공방", "레진으로 반짝이는 소품과 액세서리를 만드는 레진아트 공방"),
+    ("플라워 원데이클래스", "꽃다발과 꽃 소품을 직접 만들어 보는 플라워 클래스"),
+]
+KAKAO_PER_KEYWORD = 8
+KAKAO_SKIP = r"학원|아카데미|자격증|액자|표구|도매|재료"  # 데이트로 가기 어려운 곳(학원·재료 가게 등)은 뺀다
+KAKAO_SHOP = r"공방|공예|클래스|아뜰리에|아틀리에|스튜디오|체험|플라워|플로리스트|캔들|향수|도예|도자기|목공|레진|가죽|유리"
 ADULT_OK = r"성인|제한없음|누구나|일반"            # 대상에 이 말이 없으면(어린이·가족만) 제외
 LOCAL_ONLY = r"구민|주민|재직|회원"                 # 그 동네 주민·회원만 갈 수 있는 클래스는 제외
 LWT_URL = "https://www.lwt.co.kr/api/event/list?lang=KO&pageNum=1&pageRow=100&type="
@@ -492,6 +513,65 @@ def fetch_classes(key):
     return list(classes.values())
 
 
+def fetch_kakao_workshops(key):
+    """카카오 로컬 키워드 검색으로 서울의 개인 공방. 주소가 서울이고, 이름이나 업종에 공방·클래스 같은 말이 있는 곳만.
+    상설이라 기간은 없음(None). 사진·가격은 카카오가 주지 않아 None, 자세한 정보는 카카오맵 링크(source)로."""
+    shops, seen = [], set()
+    for keyword, about in KAKAO_KEYWORDS:
+        found = []
+        for page in (1, 2, 3):  # 한 페이지 15곳, 최대 3페이지(45곳)
+            try:
+                r = requests.get(KAKAO_URL, headers={"Authorization": f"KakaoAK {key}"},
+                                 params={"query": f"서울 {keyword}", "page": page, "size": 15}, timeout=15)
+                r.raise_for_status()
+                body = r.json()
+            except (requests.RequestException, ValueError) as e:
+                print(f"카카오 '{keyword}' 검색 실패: {e}")
+                break
+            for d in body["documents"]:
+                addr = d.get("road_address_name") or d.get("address_name") or ""
+                if (d["id"] in seen or not addr.startswith("서울")
+                        or not re.search(KAKAO_SHOP, d["place_name"] + d.get("category_name", ""))
+                        or re.search(KAKAO_SKIP, d["place_name"] + d.get("category_name", ""))):
+                    continue
+                seen.add(d["id"])
+                kind = d.get("category_name", "").split(" > ")[-1]
+                found.append({
+                    "id": f"kakao-{d['id']}",
+                    "name": d["place_name"],
+                    "type": "공방",
+                    "region": gu(addr),
+                    "start": None,
+                    "end": None,
+                    "price": None,
+                    "desc": f"{d['place_name']}. {about}. {gu(addr)}에 있는 {kind} 개인 공방.",
+                    "place": addr,
+                    "source": d.get("place_url"),
+                    "image": None,
+                    **dict(zip(("lat", "lon"), coord(d.get("y"), d.get("x")))),
+                })
+            if body["meta"]["is_end"] or len(found) >= KAKAO_PER_KEYWORD:
+                break
+        print(f"  카카오 '{keyword}': {len(found[:KAKAO_PER_KEYWORD])}곳")
+        shops += found[:KAKAO_PER_KEYWORD]
+    return shops
+
+
+def refresh_kakao_only():
+    """--kakao: 카카오 개인 공방만 새로 받아 workshops.json에 합친다 (places.json은 건드리지 않는다)."""
+    key = os.getenv("KAKAO_REST_API_KEY")
+    if not key:
+        print("KAKAO_REST_API_KEY가 .env에 없습니다.")
+        return
+    old = json.loads(WORKSHOP_FILE.read_text(encoding="utf-8")) if WORKSHOP_FILE.exists() else []
+    kept = [w for w in old if not w["id"].startswith("kakao-")]  # 예전에 받은 카카오 공방은 새로 받은 것으로 바꾼다
+    new = [k for k in fetch_kakao_workshops(key) if not any(k["name"] in w["name"] or w["name"] in k["name"] for w in kept)]
+    WORKSHOP_FILE.write_text(json.dumps(kept + new, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"{WORKSHOP_FILE.name} 저장: 공방 {len(kept) + len(new)}곳 (기존 {len(kept)} + 카카오 {len(new)})")
+    import recommend
+    recommend.build_vectors()
+
+
 def main():
     seoul_key = os.getenv("SEOUL_API_KEY") or "sample"
     tour_key = os.getenv("TOUR_API_KEY")
@@ -512,6 +592,12 @@ def main():
                          if not any(sh["name"] in c["name"] for sh in shops)]
     if not tour_key:
         print("TOUR_API_KEY가 없어 카페와 상설 공방은 건너뜁니다.")
+    kakao_key = os.getenv("KAKAO_REST_API_KEY")
+    if kakao_key:
+        workshops += [k for k in fetch_kakao_workshops(kakao_key)
+                      if not any(k["name"] in w["name"] or w["name"] in k["name"] for w in workshops)]
+    else:
+        print("KAKAO_REST_API_KEY가 없어 카카오 개인 공방은 건너뜁니다.")
 
     places, seen = [], set()
     for p in exhibitions + popups + cafes + workshops:
@@ -538,4 +624,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    refresh_kakao_only() if "--kakao" in sys.argv else main()

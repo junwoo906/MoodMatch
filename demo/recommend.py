@@ -8,6 +8,7 @@
   - 다시 계산: python demo/recommend.py --build  (fetch_places.py는 끝날 때 자동으로 실행)
 """
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -105,7 +106,10 @@ def is_open(place, day):
 
 
 def answer_weights(ans):
-    """질문지 답변을 (보기, 가중치) 목록으로 바꾼다."""
+    """질문지 답변을 (보기, 가중치) 목록으로 바꾼다.
+    B버전처럼 ans에 "weights"({보기: 가중치}, 안 고른 쪽은 음수)가 있으면 그것을 그대로 쓴다."""
+    if "weights" in ans:
+        return [(o, w) for o, w in ans["weights"].items() if w]
     picks = []
     for key in ("activity_rank", "mood_rank"):
         picks += list(zip(ans[key], RANK_WEIGHT))
@@ -113,12 +117,30 @@ def answer_weights(ans):
     return picks
 
 
-def recommend(model, places, ans, top_n=3, place_vecs=None, liked=(), disliked=(), diverse=True, exclude=()):
+def taste_matrix(model, place_vecs):
+    """B버전용: 보기 설명 문장 × 장소 유사도를 '상대 점수'로 바꾼 표 {보기: [장소별 점수]}.
+    1) 보기마다 표준화(z점수): 원래 유사도가 다 높게 나오는 보기(예술적)와 다 낮은 보기(조용한)의 차이를 없앤다.
+    2) 장소마다 평균을 뺀다: 소개글이 길고 두루뭉술해서 어떤 보기와도 비슷하게 나오는 곳이 매번 1등 하는 것을 막는다."""
+    names = list(OPTION_TEXT)
+    sims = cos_sim(encode(model, [OPTION_TEXT[o] for o in names]), place_vecs)
+    z = (sims - sims.mean(axis=1, keepdims=True)) / (sims.std(axis=1, keepdims=True) + 1e-9)
+    z = z - z.mean(axis=0, keepdims=True)
+    return dict(zip(names, z))
+
+
+def zscore_rows(m):
+    return (m - m.mean(axis=1, keepdims=True)) / (m.std(axis=1, keepdims=True) + 1e-9)
+
+
+def recommend(model, places, ans, top_n=3, place_vecs=None, liked=(), disliked=(), diverse=True, exclude=(),
+              relative=False):
     """1) 조건 필터(종류·날짜·지역·예산)는 코드로 거르고 2) 고른 보기와 소개글의 유사도를 가중 평균해 정렬한다.
     diverse=True면 결과에 고른 종류·여러 지역이 섞이게 고른다(diversify).
     방문일(date)을 안 주면 오늘 날짜로 본다. place_vecs는 embed_places() 결과(없으면 여기서 계산).
     피드백: disliked(장소 id)는 빼고, liked(장소 id)와 소개글이 비슷한 곳은 점수를 더 주고,
-    disliked와 비슷한 곳은 점수를 깎는다. exclude(장소 id)는 이미 본 곳이라 후보에서 뺀다(스와이프용)."""
+    disliked와 비슷한 곳은 점수를 깎는다. exclude(장소 id)는 이미 본 곳이라 후보에서 뺀다(스와이프용).
+    relative=True(B버전): 유사도 대신 taste_matrix의 상대 점수를 쓰고(가중치는 음수도 가능),
+    diversify_taste로 종류마다 1곳씩 보장한 뒤 나머지는 취향 점수 순으로 채운다. A버전은 기본값(False) 그대로."""
     day = ans.get("date") or date.today().isoformat()
     if place_vecs is None:
         place_vecs = embed_places(model, places)
@@ -140,27 +162,40 @@ def recommend(model, places, ans, top_n=3, place_vecs=None, liked=(), disliked=(
         return [], excluded
 
     index = {id(p): i for i, p in enumerate(places)}
-    docs = place_vecs[[index[id(p)] for p in candidates]]
+    cand_idx = [index[id(p)] for p in candidates]
+    docs = place_vecs[cand_idx]
     picks = answer_weights(ans)
-    opts = encode(model, [OPTION_TEXT[o] for o, _ in picks])
-    sims = cos_sim(opts, docs)  # [보기 수, 장소 수]
     liked_places = [(p, i) for i, p in enumerate(places) if p["id"] in liked]
-    like_sims = cos_sim(place_vecs[[i for _, i in liked_places]], docs) if liked_places else None
     disliked_idx = [i for i, p in enumerate(places) if p["id"] in disliked]
-    dis_sims = cos_sim(place_vecs[disliked_idx], docs) if disliked_idx else None
+    if relative:  # 전체 장소 기준 상대 점수에서 후보 칸만 꺼낸다
+        tm = taste_matrix(model, place_vecs)
+        sims = np.stack([tm[o][cand_idx] for o, _ in picks])
+        like_sims = zscore_rows(cos_sim(place_vecs[[i for _, i in liked_places]], place_vecs))[:, cand_idx]             if liked_places else None
+        dis_sims = zscore_rows(cos_sim(place_vecs[disliked_idx], place_vecs))[:, cand_idx] if disliked_idx else None
+    else:
+        opts = encode(model, [OPTION_TEXT[o] for o, _ in picks])
+        sims = cos_sim(opts, docs)  # [보기 수, 장소 수]
+        like_sims = cos_sim(place_vecs[[i for _, i in liked_places]], docs) if liked_places else None
+        dis_sims = cos_sim(place_vecs[disliked_idx], docs) if disliked_idx else None
 
     ranked = []
     for j, p in enumerate(candidates):
         per_opt = [(o, w, w * float(sims[i, j])) for i, (o, w) in enumerate(picks)]
         per_opt += [(f"좋아요: {lp['name']}", LIKE_WEIGHT, LIKE_WEIGHT * float(like_sims[k, j]))
                     for k, (lp, _) in enumerate(liked_places) if lp["id"] != p["id"]]
-        score = sum(s for _, _, s in per_opt) / sum(w for _, w, _ in per_opt)
+        score = sum(s for _, _, s in per_opt) / sum(abs(w) for _, w, _ in per_opt)
+        boost = ans.get("boost")  # B버전: (낱말 패턴, 가산점) — 예) 연인이면 '커플·데이트'가 소개글에 있는 곳을 조금 위로
+        if relative and boost and re.search(boost[0], p["name"] + " " + p["desc"]):
+            score += boost[1]
         if dis_sims is not None:  # 별로예요한 곳 중 가장 비슷한 곳만큼 감점
             score -= DISLIKE_PENALTY * float(dis_sims[:, j].max())
-        best = max(per_opt, key=lambda x: x[2])[0]  # 추천 이유: 가장 크게 기여한 보기
+        # 추천 이유: 가장 크게 기여한 보기 (안 고른 쪽 보기=음수 가중치는 이유로 쓰지 않는다. A는 모두 양수라 그대로)
+        best = max([x for x in per_opt if x[1] > 0] or per_opt, key=lambda x: x[2])[0]
         ranked.append((p, score, best))
     ranked.sort(key=lambda x: x[1], reverse=True)
-    return (diversify(ranked, top_n) if diverse else ranked[:top_n]), excluded
+    if not diverse:
+        return ranked[:top_n], excluded
+    return (diversify_taste(ranked, top_n) if relative else diversify(ranked, top_n)), excluded
 
 
 def taste_profile(model, places, place_vecs, liked, disliked, options):
@@ -192,6 +227,32 @@ def diversify(ranked, top_n):
         regions = {p["region"] for p, _, _ in picked}
         pick = max(rest, key=lambda x: (-(types.count(x[0]["type"]) + 1) / TYPE_WEIGHT.get(x[0]["type"], 1.0),
                                         x[0]["region"] not in regions, x[1]))
+        rest.remove(pick)
+        picked.append(pick)
+    return picked
+
+
+TYPE_ORDER = ["팝업", "전시", "공방", "카페"]  # B버전: 종류별 1곳씩 보장할 때의 순서 (팝업·전시를 앞에)
+TYPE_BONUS = {"팝업": 0.15, "전시": 0.1}  # B버전: 비슷한 점수면 팝업·전시를 조금 더 (기간 한정이라)
+TYPE_CAP = 3  # B버전: 한 종류가 결과를 다 차지하지 않게
+
+
+def diversify_taste(ranked, top_n):
+    """B버전: 1) 고른 종류마다 취향에 가장 맞는 곳 1곳씩(팝업 → 전시 → 공방 순서로 앞에)
+    2) 나머지는 취향 점수 순(팝업·전시 약간 가산, 한 종류 최대 3곳, 이미 나온 지역은 살짝 감점)으로 채운다.
+    예전 방식(diversify)은 종류 몫·지역을 점수보다 먼저 따져서, 무엇을 고르든 결과가 비슷했다."""
+    rest = sorted(ranked, key=lambda x: -x[1])
+    picked = []
+    for t in TYPE_ORDER:
+        best = next((x for x in rest if x[0]["type"] == t), None)
+        if best and len(picked) < top_n:
+            picked.append(best)
+            rest.remove(best)
+    while rest and len(picked) < top_n:
+        types = [p["type"] for p, _, _ in picked]
+        regions = {p["region"] for p, _, _ in picked}
+        pool = [x for x in rest if types.count(x[0]["type"]) < TYPE_CAP] or rest
+        pick = max(pool, key=lambda x: x[1] + TYPE_BONUS.get(x[0]["type"], 0) - 0.1 * (x[0]["region"] in regions))
         rest.remove(pick)
         picked.append(pick)
     return picked
