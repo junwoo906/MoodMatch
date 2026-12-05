@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 
 URL = os.environ.get("APP_URL", "https://moodmatch-rlrtcjvhbrh76crqpv2rapp.streamlit.app/")
 WAKE_TEXT = "get this app back up"  # 잠든 앱 화면의 버튼 글자 ("Yes, get this app back up!")
-APP_TEXT = "오늘 기분에 꼭 맞는 곳"  # MoodMatch 첫 화면 제목
+APP_TEXT = "먼저 몇 가지만 알려 주세요"  # MoodMatch 기본 정보 화면 제목 (첫 화면은 1.5초 뒤 저절로 넘어감)
 WAIT_MS = 5 * 60 * 1000  # 깨어나는 데 몇 분 걸릴 수 있다
 
 

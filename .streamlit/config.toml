@@ -6,5 +6,5 @@ secondaryBackgroundColor = "#F0F0F2"
 textColor = "#1D1D1F"
 
 [client]
-# demo/pages/b.py(B버전, 주소 /b)가 생겨도 왼쪽 페이지 목록 메뉴를 숨겨 A 화면을 그대로 둔다
+# 첫 주소(app.py)는 B버전(demo/pages/b.py)으로 넘기기만 하므로 왼쪽 페이지 목록 메뉴는 숨긴다
 showSidebarNavigation = false
