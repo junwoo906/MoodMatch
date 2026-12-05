@@ -16,7 +16,17 @@ from urllib.parse import quote
 
 import streamlit as st
 
+import importlib
+import os
+
 import recommend as rec
+
+# 배포 서버는 코드를 새로 받아도 전에 불러 둔 recommend를 그대로 쓸 때가 있다
+# (그러면 새로 넣은 relative 같은 기능이 없어서 결과 화면에서 TypeError). 파일이 바뀌었으면 다시 읽는다.
+_rec_mtime = os.path.getmtime(rec.__file__)
+if getattr(rec, "_loaded_mtime", None) != _rec_mtime:
+    rec = importlib.reload(rec)
+    rec._loaded_mtime = _rec_mtime
 
 TYPES = ["팝업", "전시", "공방"]  # B버전은 카페 대신 공방
 ACTIVITIES = ["체험", "사진", "굿즈", "관람", "음식"]
